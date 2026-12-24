@@ -1,0 +1,8 @@
+LIBRARY FUN.Pos.RKeeper
+EXPORTS
+    Init
+    Done
+    GetCardInfoEx
+    TransactionsEx
+    FindAccountsByKind
+    GetCardMessage

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>FUN.Pos.IikoFront</RootNamespace>
+    <AssemblyName>FUN.Pos.IikoFront</AssemblyName>
+    <!-- Плагин загружается iikoFront из каталога Plugins целиком (assembly + зависимости). -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- iikoFront API V8. Версия должна соответствовать версии iikoRMS на кассе
+         (см. docs/INSTALL-IIKO.md, раздел про соответствие версий SDK). -->
+    <PackageReference Include="Resto.Front.Api.V8" Version="8.7.6032" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FUN.Pos.Shared\FUN.Pos.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Configuration" />
+  </ItemGroup>
+
+</Project>

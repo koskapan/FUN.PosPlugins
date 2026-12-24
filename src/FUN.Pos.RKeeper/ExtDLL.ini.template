@@ -1,0 +1,11 @@
+; Конфигурация FUN.Pos.RKeeper ExtDLL.
+; Файл должен называться ExtDLL.ini и лежать рядом с FUN.Pos.RKeeper.dll.
+[Main]
+; Базовый URL FUN Gateway
+BaseUrl=https://api.example.com
+; Ключ терминала из AdminPanel (раздел заведения «Кассы (POS)»)
+ApiKey=fpk_xxxxxxxx
+; Код терминала — должен совпадать с кодом ключа
+TerminalCode=RK7-01
+; Таймаут запроса к FUN, миллисекунды
+TimeoutMs=4000

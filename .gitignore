@@ -1,0 +1,10 @@
+bin/
+obj/
+out/
+*.user
+.vs/
+.vscode/
+packages/
+*.suo
+*.db
+TestResults/

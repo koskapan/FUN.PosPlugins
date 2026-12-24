@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+
+namespace FUN.Pos.Shared.Models;
+
+public class PosIdentifyRequest
+{
+    public string CardNumber { get; set; } = string.Empty;
+}
+
+public class PosCharacterBalance
+{
+    public string CurrencyId { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Symbol { get; set; } = string.Empty;
+    public long Amount { get; set; }
+}
+
+public class PosIdentifyResponse
+{
+    public string CharacterId { get; set; } = string.Empty;
+    public string CharacterName { get; set; } = string.Empty;
+    public string? CharacterImageUrl { get; set; }
+    public List<PosCharacterBalance> Balances { get; set; } = new List<PosCharacterBalance>();
+}
+
+public class PosReceiptItem
+{
+    public string Name { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal? Discount { get; set; }
+}
+
+public class PosReceiptRequest
+{
+    public string TerminalCode { get; set; } = string.Empty;
+    public string CheckNumber { get; set; } = string.Empty;
+    public DateTime? CheckedAtUtc { get; set; }
+    public decimal TotalAmount { get; set; }
+    public decimal? DiscountAmount { get; set; }
+    public List<PosReceiptItem>? Items { get; set; }
+    public string? PosCardNumber { get; set; }
+    public bool IsVoid { get; set; }
+}
+
+public class PosReceiptResponse
+{
+    public string PurchaseId { get; set; } = string.Empty;
+    public bool AlreadyExists { get; set; }
+    public string? CharacterId { get; set; }
+}
+
+public class PosCouponTokenRequest
+{
+    public string Token { get; set; } = string.Empty;
+}
+
+public class ApiResponse<T>
+{
+    public bool IsSuccess { get; set; }
+    public T? Data { get; set; }
+    public int Code { get; set; }
+    public string? Message { get; set; }
+}

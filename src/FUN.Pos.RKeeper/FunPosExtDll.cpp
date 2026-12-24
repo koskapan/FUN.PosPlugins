@@ -1,0 +1,248 @@
+// FUN.Pos.RKeeper — ExtDLL для интеграции r_keeper 7 с FUN через FarCards.
+// Реализует контракт внешней системы лояльности (см. документацию FarCards):
+//   GetCardInfoEx / TransactionsEx / FindAccountsByKind / GetCardMessage / Init / Done.
+//
+// Фаза 1: идентификация карты гостя + начисление наград за чек (транзакция типа 3
+// «траты гостя»). Оплата бонусами (тип 0) и скидки (тип 1) принимаются без эффекта.
+#include "FunPosCore.h"
+
+#include <cstring>
+#include <string>
+#include <memory>
+
+namespace
+{
+
+funpos::Config g_config;
+std::unique_ptr<funpos::FunPosClient> g_client;
+std::unique_ptr<funpos::ReceiptOutbox> g_outbox;
+
+// ---- Структуры протокола FarCards (версия 6, packing по границе 1) ----------
+
+#pragma pack(push, 1)
+
+struct CardInfoEx
+{
+    unsigned short size;             // 1164, заполнено при вызове
+    unsigned char deleted;           // карта удалена
+    unsigned char seize;             // изъять карту
+    unsigned char expired;           // истёк срок
+    unsigned char inactive;          // сейчас не действует
+    unsigned char needManagerConfirm;
+    unsigned char blocked;
+    char blockReason[256];
+    char holder[40];
+    long long ownerId;
+    unsigned long account;
+    unsigned long nonpayerType;
+    unsigned short bonusNum;
+    unsigned short discountNum;
+    long long maxDiscountSum;
+    long long availableSum;          // доступно для оплаты счёта, копейки
+    long long account2;
+    long long account3;
+    long long account4;
+    long long account5;
+    long long account6;
+    long long account7;
+    long long account8;
+    char info[256];
+    char screenInfo[256];
+    char printInfo[256];
+};
+
+static_assert(sizeof(CardInfoEx) == 1164, "CardInfoEx должен быть 1164 байта");
+
+struct TransactionEx
+{
+    unsigned short size;             // 122
+    long long card;
+    long long ownerId;
+    unsigned long account;
+    unsigned char type;              // 0 платёж, 1 скидка, 2 бонус, 3 траты гостя
+    long long sum;                   // копейки
+    unsigned short restaurantCode;
+    unsigned long cashDate;
+    unsigned char unitNo;
+    unsigned long checkNumber;
+    long long taxSumA; unsigned short taxPctA;
+    long long taxSumB; unsigned short taxPctB;
+    long long taxSumC; unsigned short taxPctC;
+    long long taxSumD; unsigned short taxPctD;
+    long long taxSumE; unsigned short taxPctE;
+    long long taxSumF; unsigned short taxPctF;
+    long long taxSumG; unsigned short taxPctG;
+    long long taxSumH; unsigned short taxPctH;
+};
+
+static_assert(sizeof(TransactionEx) == 122, "TransactionEx должен быть 122 байта");
+
+#pragma pack(pop)
+
+void CopyString(char* dest, size_t capacity, const std::string& value)
+{
+    strncpy_s(dest, capacity, value.c_str(), _TRUNCATE);
+}
+
+std::string NormalizeCardNumber(const char* text)
+{
+    if (!text) return std::string();
+    std::string value(text);
+    if (value.rfind("FUN", 0) == 0 || value.rfind("fun", 0) == 0)
+    {
+        value = value.substr(3);
+    }
+    for (char c : value)
+    {
+        if (c < '0' || c > '9') return std::string();
+    }
+    return value;
+}
+
+std::string BuildCheckNumber(const TransactionEx& transaction)
+{
+    // Идемпотентность сервера — по (терминал, номер чека): делаем номер уникальным
+    // в разрезе кассовой даты и кассовой станции.
+    char buffer[64];
+    sprintf_s(buffer, "%lu-%u-%lu",
+        transaction.cashDate, transaction.unitNo, transaction.checkNumber);
+    return std::string(buffer);
+}
+
+} // namespace
+
+extern "C" {
+
+void __stdcall Init()
+{
+    wchar_t dllPath[MAX_PATH] = {0};
+    GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), dllPath, MAX_PATH);
+    g_config = funpos::LoadConfig(dllPath);
+    g_client.reset(new funpos::FunPosClient(g_config));
+
+    wchar_t dir[MAX_PATH] = {0};
+    wcscpy_s(dir, dllPath);
+    wchar_t* slash = wcsrchr(dir, L'\\');
+    if (slash) *(slash + 1) = L'\0';
+    wchar_t outboxDir[MAX_PATH] = {0};
+    swprintf_s(outboxDir, L"%soutbox", dir);
+
+    g_outbox.reset(new funpos::ReceiptOutbox(outboxDir, *g_client));
+    g_outbox->Start();
+}
+
+void __stdcall Done()
+{
+    g_outbox.reset();
+    g_client.reset();
+}
+
+int __stdcall GetCardInfoEx(
+    long long card,
+    unsigned long restaurant,
+    unsigned long unitNo,
+    void* info,
+    void* inpBuf,
+    unsigned long inpLen,
+    unsigned short inpKind,
+    void** outBuf,
+    unsigned long* outLen,
+    unsigned short* outKind)
+{
+    if (!info || !g_client) return 1;
+    auto* cardInfo = static_cast<CardInfoEx*>(info);
+    if (cardInfo->size < sizeof(CardInfoEx)) return 1;
+
+    memset(cardInfo, 0, sizeof(CardInfoEx));
+    cardInfo->size = sizeof(CardInfoEx);
+
+    std::string cardNumber = std::to_string(card);
+    funpos::IdentifyResult identify = g_client->Identify(cardNumber);
+    if (!identify.found) return 1;
+
+    CopyString(cardInfo->holder, sizeof(cardInfo->holder), identify.characterName);
+    cardInfo->ownerId = card;
+    // Фаза 1: оплата бонусами не поддерживается — доступная для оплаты сумма 0.
+    cardInfo->availableSum = 0;
+    CopyString(cardInfo->screenInfo, sizeof(cardInfo->screenInfo),
+        identify.characterName + (identify.balances.empty() ? "" : " | " + identify.balances));
+    CopyString(cardInfo->printInfo, sizeof(cardInfo->printInfo), "FUN карта");
+    return 0;
+}
+
+int __stdcall TransactionsEx(
+    unsigned long count,
+    void* list,
+    void* inpBuf,
+    unsigned long inpLen,
+    unsigned short inpKind,
+    void** outBuf,
+    unsigned long* outLen,
+    unsigned short* outKind)
+{
+    if (!list || count == 0) return 1;
+
+    auto** items = static_cast<TransactionEx**>(list);
+    for (unsigned long i = 0; i < count; ++i)
+    {
+        TransactionEx* transaction = items[i];
+        if (!transaction || transaction->size < sizeof(TransactionEx)) return 1;
+
+        if (transaction->type == 3 && transaction->sum > 0)
+        {
+            // Траты гостя — отправляем чек в FUN. Награды начисляются политиками заведения.
+            funpos::ReceiptPayload receipt;
+            receipt.terminalCode = funpos::Utf8FromWide(g_config.terminalCode);
+            receipt.checkNumber = BuildCheckNumber(*transaction);
+            receipt.totalCents = transaction->sum;
+            receipt.isVoid = false;
+            receipt.cardNumber = std::to_string(transaction->card);
+
+            if (g_client && !g_client->SendReceipt(receipt) && g_outbox)
+            {
+                // FUN недоступен — чек уйдёт фоновым retry. Кассу не блокируем.
+                g_outbox->Enqueue(receipt);
+            }
+        }
+        // Тип 2 (бонус) — начисление бонусов в FUN происходит по политикам заведения,
+        // отдельная транзакция не нужна. Типы 0 (платёж) и 1 (скидка) в фазе 1
+        // не поддерживаются — принимаем молча, чтобы не ломать закрытие чека.
+    }
+
+    return 0;
+}
+
+void __stdcall FindAccountsByKind(
+    int kind,
+    const char* findText,
+    void* callback,
+    void* back)
+{
+    // kind = 3 — поиск по QR-коду. QR карты заведения содержит FUN<номер>.
+    if (kind != 3 || !findText || !callback || !g_client) return;
+
+    using Callback = void(__stdcall*)(void* back, unsigned long account, long long card, const char* holder);
+    auto cbFind = reinterpret_cast<Callback>(callback);
+
+    std::string cardNumber = NormalizeCardNumber(findText);
+    if (cardNumber.empty()) return;
+
+    funpos::IdentifyResult identify = g_client->Identify(cardNumber);
+    if (!identify.found) return;
+
+    long long card = _atoi64(cardNumber.c_str());
+    cbFind(back, static_cast<unsigned long>(card), card, identify.characterName.c_str());
+}
+
+int __stdcall GetCardMessage(long long card, void* info)
+{
+    if (!info) return 1;
+    auto* message = static_cast<char*>(info);
+    auto* sizeField = static_cast<unsigned short*>(info);
+    size_t capacity = *sizeField;
+    if (capacity < 3) return 1;
+    CopyString(message + 2, capacity - 2, "FUN");
+    return 0;
+}
+
+} // extern "C"
