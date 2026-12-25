@@ -1,0 +1,84 @@
+name: Build and Release POS Plugins
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-iiko:
+    name: Сборка FUN.Pos.IikoFront
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build (Release)
+        run: dotnet build src/FUN.Pos.IikoFront/FUN.Pos.IikoFront.csproj -c Release
+
+      - name: Собрать архив плагина
+        run: |
+          mkdir -p dist/FUN.Pos.IikoFront
+          cp src/FUN.Pos.IikoFront/bin/Release/net48/*.dll dist/FUN.Pos.IikoFront/
+          cp src/FUN.Pos.IikoFront/bin/Release/net48/*.pdb dist/FUN.Pos.IikoFront/ 2>/dev/null || true
+          cp src/FUN.Pos.IikoFront/FUN.Pos.IikoFront.dll.config dist/FUN.Pos.IikoFront/
+          cp docs/INSTALL-IIKO.md dist/
+          cd dist && zip -qr ../FUN.Pos.IikoFront.zip FUN.Pos.IikoFront INSTALL-IIKO.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FUN.Pos.IikoFront
+          path: FUN.Pos.IikoFront.zip
+
+  build-rkeeper:
+    name: Сборка FUN.Pos.RKeeper (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MSBuild (Release Win32)
+        run: msbuild src/FUN.Pos.RKeeper/FUN.Pos.RKeeper.vcxproj /p:Configuration=Release /p:Platform=Win32
+
+      - name: Собрать архив ExtDLL
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "out/Win32/FUN.Pos.RKeeper.dll" dist/ 2>/dev/null || find . -name "FUN.Pos.RKeeper.dll" -exec cp {} dist/ \;
+          cp src/FUN.Pos.RKeeper/ExtDLL.ini.template dist/ExtDLL.ini
+          cp docs/INSTALL-RKEEPER.md dist/
+          cd dist && 7z a -r ../FUN.Pos.RKeeper.zip FUN.Pos.RKeeper.dll ExtDLL.ini INSTALL-RKEEPER.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FUN.Pos.RKeeper
+          path: FUN.Pos.RKeeper.zip
+
+  release:
+    name: Публикация GitHub Release
+    needs: [build-iiko, build-rkeeper]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: FUN.Pos.IikoFront
+          path: assets
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: FUN.Pos.RKeeper
+          path: assets
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*.zip
+          generate_release_notes: true
