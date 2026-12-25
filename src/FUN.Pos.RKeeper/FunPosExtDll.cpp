@@ -9,6 +9,8 @@
 #include <cstring>
 #include <string>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 
 namespace
 {
@@ -16,6 +18,10 @@ namespace
 funpos::Config g_config;
 std::unique_ptr<funpos::FunPosClient> g_client;
 std::unique_ptr<funpos::ReceiptOutbox> g_outbox;
+
+// Кэш идентификации между GetCardInfoEx (показ баланса) и TransactionsEx (оплата).
+std::mutex g_identifyMutex;
+std::unordered_map<long long, funpos::IdentifyResult> g_identifyCache;
 
 // ---- Структуры протокола FarCards (версия 6, packing по границе 1) ----------
 
@@ -133,6 +139,10 @@ void __stdcall Init()
 
 void __stdcall Done()
 {
+    {
+        std::lock_guard<std::mutex> lock(g_identifyMutex);
+        g_identifyCache.clear();
+    }
     g_outbox.reset();
     g_client.reset();
 }
@@ -160,12 +170,19 @@ int __stdcall GetCardInfoEx(
     funpos::IdentifyResult identify = g_client->Identify(cardNumber);
     if (!identify.found) return 1;
 
+    {
+        std::lock_guard<std::mutex> lock(g_identifyMutex);
+        g_identifyCache[card] = identify;
+    }
+
     CopyString(cardInfo->holder, sizeof(cardInfo->holder), identify.characterName);
     cardInfo->ownerId = card;
-    // Фаза 1: оплата бонусами не поддерживается — доступная для оплаты сумма 0.
-    cardInfo->availableSum = 0;
+    // Оплата с баланса первой валюты заведения: доступная сумма и карточный счёт N2
+    // — в копейках (контракт FarCards).
+    cardInfo->availableSum = identify.balance * 100;
+    cardInfo->account2 = identify.balance;
     CopyString(cardInfo->screenInfo, sizeof(cardInfo->screenInfo),
-        identify.characterName + (identify.balances.empty() ? "" : " | " + identify.balances));
+        identify.characterName + " | FUN баланс: " + std::to_string(identify.balance));
     CopyString(cardInfo->printInfo, sizeof(cardInfo->printInfo), "FUN карта");
     return 0;
 }
@@ -204,9 +221,55 @@ int __stdcall TransactionsEx(
                 g_outbox->Enqueue(receipt);
             }
         }
+        else if (transaction->type == 0)
+        {
+            // Платёж с карты (оплата балансом). Отрицательная сумма — списание,
+            // положительная — отмена оплаты. Номер платежа детерминирован от чека —
+            // операции идемпотентны со стороны FUN.
+            funpos::IdentifyResult identify;
+            {
+                std::lock_guard<std::mutex> lock(g_identifyMutex);
+                auto cached = g_identifyCache.find(transaction->card);
+                if (cached != g_identifyCache.end())
+                {
+                    identify = cached->second;
+                }
+            }
+            if (!identify.found)
+            {
+                identify = g_client->Identify(std::to_string(transaction->card));
+            }
+            if (!identify.found || identify.currencyId.empty())
+            {
+                return 1;
+            }
+
+            funpos::PaymentPayload payment;
+            payment.terminalCode = funpos::Utf8FromWide(g_config.terminalCode);
+            payment.paymentNumber = "p" + BuildCheckNumber(*transaction);
+            payment.checkNumber = BuildCheckNumber(*transaction);
+            payment.characterId = identify.characterId;
+            payment.currencyId = identify.currencyId;
+
+            bool ok;
+            if (transaction->sum < 0)
+            {
+                payment.amount = (-transaction->sum) / 100;
+                ok = g_client && payment.amount > 0 && g_client->PayWithBalance(payment);
+            }
+            else
+            {
+                ok = g_client && g_client->CancelPayment(payment);
+            }
+            if (!ok)
+            {
+                // Недостаточно средств или FUN недоступен — r_keeper откатит оплату.
+                return 1;
+            }
+        }
         // Тип 2 (бонус) — начисление бонусов в FUN происходит по политикам заведения,
-        // отдельная транзакция не нужна. Типы 0 (платёж) и 1 (скидка) в фазе 1
-        // не поддерживаются — принимаем молча, чтобы не ломать закрытие чека.
+        // отдельная транзакция не нужна. Тип 1 (скидка) в текущей версии
+        // не поддерживается — принимаем молча, чтобы не ломать закрытие чека.
     }
 
     return 0;

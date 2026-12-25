@@ -64,6 +64,27 @@ public class PosApiClient : IDisposable
         return response?.IsSuccess == true;
     }
 
+    public async Task<PosPaymentResponse?> ReservePaymentAsync(PosPaymentRequest payment, CancellationToken cancellationToken = default)
+    {
+        var response = await PostAsync<PosPaymentRequest, PosPaymentResponse>(
+            "api/v1/pos/payments/reserve", payment, cancellationToken);
+        return response?.IsSuccess == true ? response.Data : null;
+    }
+
+    public async Task<PosPaymentActionResponse?> CommitPaymentAsync(PosPaymentActionRequest action, CancellationToken cancellationToken = default)
+    {
+        var response = await PostAsync<PosPaymentActionRequest, PosPaymentActionResponse>(
+            "api/v1/pos/payments/commit", action, cancellationToken);
+        return response?.IsSuccess == true ? response.Data : null;
+    }
+
+    public async Task<PosPaymentActionResponse?> CancelPaymentAsync(PosPaymentActionRequest action, CancellationToken cancellationToken = default)
+    {
+        var response = await PostAsync<PosPaymentActionRequest, PosPaymentActionResponse>(
+            "api/v1/pos/payments/cancel", action, cancellationToken);
+        return response?.IsSuccess == true ? response.Data : null;
+    }
+
     private async Task<ApiResponse<TResponse>?> PostAsync<TRequest, TResponse>(
         string path, TRequest body, CancellationToken cancellationToken)
     {

@@ -37,6 +37,11 @@ public sealed class FunPosIikoPlugin : IFrontPlugin
             "FUN карта", OnAttachCardButton));
         _subscriptions.Push(PluginContext.Operations.AddButtonToPluginsMenu(
             "FUN купон", OnRedeemCouponButton));
+        _subscriptions.Push(PluginContext.Operations.RegisterPaymentSystem(
+            new FunPosPaymentProcessor(_service, order =>
+                _orderCards.TryGetValue(order.Id, out var card) ? card : null),
+            true,
+            Resto.Front.Api.Data.Payments.FiscalPaymentTypeGroup.NonCash));
 
         _pollLoop = Task.Run(PollClosedOrdersLoopAsync);
         PluginContext.Log.Info("FUN.Pos.IikoFront: плагин инициализирован");

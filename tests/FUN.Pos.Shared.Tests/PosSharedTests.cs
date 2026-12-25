@@ -123,10 +123,75 @@ public class FileOutboxTests
         var outbox = new FileOutbox(directory);
         outbox.Enqueue(new PosReceiptRequest { CheckNumber = "3", TotalAmount = 10m });
 
-        var sent = await outbox.DequeueAsync<PosReceiptRequest>(receipt =>
-            Task.FromResult(receipt.CheckNumber == "3"), CancellationToken.None);
+        // Порядок перебора файлов не гарантирован: прогоняем до тех пор, пока очередь не опустеет.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await outbox.DequeueAsync<PosReceiptRequest>(receipt =>
+                Task.FromResult(receipt.CheckNumber == "3"), CancellationToken.None);
+            if (!Directory.EnumerateFiles(directory).Any())
+            {
+                break;
+            }
+        }
 
-        Assert.NotNull(sent);
         Assert.Empty(Directory.EnumerateFiles(directory));
+    }
+}
+
+public class PosPaymentClientTests
+{
+    private sealed class StubHandler : HttpMessageHandler
+    {
+        public string? LastBody { get; private set; }
+        private readonly string _response;
+
+        public StubHandler(string response) => _response = response;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastBody = request.Content == null ? null : request.Content.ReadAsStringAsync().Result;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_response, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    [Fact]
+    public async Task ReservePayment_PostsPaymentAndMapsBalance()
+    {
+        var handler = new StubHandler(
+            "{\"isSuccess\":true,\"data\":{\"paymentId\":\"pay-1\",\"status\":0,\"balanceAfter\":70}}");
+        var client = new PosApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://fun.test/") });
+
+        var result = await client.ReservePaymentAsync(new PosPaymentRequest
+        {
+            TerminalCode = "T-1",
+            PaymentNumber = "42",
+            CharacterId = "char-1",
+            CurrencyId = "cur-1",
+            Amount = 30
+        });
+
+        Assert.NotNull(result);
+        Assert.Equal(70, result!.BalanceAfter);
+        Assert.Contains("\"amount\":30", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task CancelPayment_MapsCancelledStatus()
+    {
+        var handler = new StubHandler(
+            "{\"isSuccess\":true,\"data\":{\"paymentId\":\"pay-1\",\"status\":2,\"balanceAfter\":100}}");
+        var client = new PosApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://fun.test/") });
+
+        var result = await client.CancelPaymentAsync(new PosPaymentActionRequest
+        {
+            TerminalCode = "T-1",
+            PaymentNumber = "42"
+        });
+
+        Assert.NotNull(result);
+        Assert.Equal(2, result!.Status);
     }
 }

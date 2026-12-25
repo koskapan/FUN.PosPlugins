@@ -148,9 +148,9 @@ IdentifyResult FunPosClient::Identify(const std::string& cardNumber) const
     if (status < 200 || status >= 300 || response.empty()) return result;
 
     // Минимальный парсинг без внешних зависимостей: ищем поля в JSON-ответе.
-    auto extract = [&response](const char* key) -> std::string {
+    auto extract = [&response](const char* key, size_t from = 0) -> std::string {
         std::string pattern = std::string("\"") + key + "\"";
-        auto pos = response.find(pattern);
+        auto pos = response.find(pattern, from);
         if (pos == std::string::npos) return std::string();
         pos = response.find(':', pos + pattern.size());
         if (pos == std::string::npos) return std::string();
@@ -160,12 +160,61 @@ IdentifyResult FunPosClient::Identify(const std::string& cardNumber) const
         if (end == std::string::npos) return std::string();
         return response.substr(start + 1, end - start - 1);
     };
+    auto extractInt = [&response](const char* key, size_t from = 0) -> long long {
+        std::string pattern = std::string("\"") + key + "\"";
+        auto pos = response.find(pattern, from);
+        if (pos == std::string::npos) return 0;
+        pos = response.find(':', pos + pattern.size());
+        if (pos == std::string::npos) return 0;
+        while (pos < response.size() && (response[pos] == ':' || response[pos] == ' ')) pos++;
+        return _atoi64(response.substr(pos, 20).c_str());
+    };
 
+    result.characterId = extract("characterId");
     result.characterName = extract("characterName");
     result.found = !result.characterName.empty();
-    // Балансы кассе не нужны построчно — на экран попадёт summary из GetCardInfoEx.
-    result.balances.clear();
+
+    // Балансы: первая валюта массива — основная для оплаты.
+    auto balancesPos = response.find("\"balances\"");
+    if (balancesPos != std::string::npos)
+    {
+        result.currencyId = extract("currencyId", balancesPos);
+        result.balance = extractInt("amount", balancesPos);
+    }
     return result;
+}
+
+bool FunPosClient::PayWithBalance(const PaymentPayload& payment) const
+{
+    std::ostringstream reserve;
+    reserve << "{\"terminalCode\":\"" << JsonEscape(payment.terminalCode)
+            << "\",\"paymentNumber\":\"" << JsonEscape(payment.paymentNumber)
+            << "\",\"characterId\":\"" << JsonEscape(payment.characterId)
+            << "\",\"currencyId\":\"" << JsonEscape(payment.currencyId)
+            << "\",\"amount\":" << payment.amount << "}";
+    std::string response;
+    int status = PostJson(L"/api/v1/pos/payments/reserve", reserve.str(), response);
+    if (status < 200 || status >= 300)
+    {
+        return false;
+    }
+
+    std::ostringstream commit;
+    commit << "{\"terminalCode\":\"" << JsonEscape(payment.terminalCode)
+           << "\",\"paymentNumber\":\"" << JsonEscape(payment.paymentNumber)
+           << "\",\"checkNumber\":\"" << JsonEscape(payment.checkNumber) << "\"}";
+    status = PostJson(L"/api/v1/pos/payments/commit", commit.str(), response);
+    return status >= 200 && status < 300;
+}
+
+bool FunPosClient::CancelPayment(const PaymentPayload& payment) const
+{
+    std::ostringstream json;
+    json << "{\"terminalCode\":\"" << JsonEscape(payment.terminalCode)
+         << "\",\"paymentNumber\":\"" << JsonEscape(payment.paymentNumber) << "\"}";
+    std::string response;
+    int status = PostJson(L"/api/v1/pos/payments/cancel", json.str(), response);
+    return status >= 200 && status < 300;
 }
 
 bool FunPosClient::SendReceipt(const ReceiptPayload& receipt) const

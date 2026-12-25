@@ -80,6 +80,64 @@ public class FunPosService : IDisposable
         }
     }
 
+    /// <summary>Identify для платёжного процессора: возвращает CharacterId и балансы (валюты места).</summary>
+    public async Task<PosIdentifyResponse?> IdentifyForPaymentAsync(string scannedText)
+    {
+        var cardNumber = NormalizeCardNumber(scannedText);
+        if (cardNumber == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _client.IdentifyAsync(cardNumber, _stop.Token);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public async Task<PosPaymentResponse?> ReservePaymentAsync(PosPaymentRequest payment)
+    {
+        payment.TerminalCode = _settings.TerminalCode;
+        try
+        {
+            return await _client.ReservePaymentAsync(payment, _stop.Token);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public async Task<PosPaymentActionResponse?> CommitPaymentAsync(PosPaymentActionRequest action)
+    {
+        action.TerminalCode = _settings.TerminalCode;
+        try
+        {
+            return await _client.CommitPaymentAsync(action, _stop.Token);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public async Task<PosPaymentActionResponse?> CancelPaymentAsync(PosPaymentActionRequest action)
+    {
+        action.TerminalCode = _settings.TerminalCode;
+        try
+        {
+            return await _client.CancelPaymentAsync(action, _stop.Token);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Сканированные строки вида "FUN2001234567893" (QR карты) или голый номер карты.
     /// </summary>

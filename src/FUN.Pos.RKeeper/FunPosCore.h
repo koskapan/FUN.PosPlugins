@@ -22,7 +22,11 @@ std::string Utf8FromWide(const std::wstring& wide);
 struct IdentifyResult
 {
     bool found = false;
+    std::string characterId;
     std::string characterName;
+    /// Первая (рейтинговая/основная) валюта места и её баланс — для оплаты на кассе.
+    std::string currencyId;
+    long long balance = 0;
     // "Name: amount, Name2: amount2" — выводится на экран кассы.
     std::string balances;
 };
@@ -36,6 +40,16 @@ struct ReceiptPayload
     std::string cardNumber; // пусто — гость не идентифицирован
 };
 
+struct PaymentPayload
+{
+    std::string terminalCode;
+    std::string paymentNumber;
+    std::string checkNumber;
+    std::string characterId;
+    std::string currencyId;
+    long long amount = 0; // в единицах валюты
+};
+
 // HTTP-клиент POS-API FUN (WinHTTP, синхронный, короткий таймаут).
 class FunPosClient
 {
@@ -45,6 +59,10 @@ public:
     IdentifyResult Identify(const std::string& cardNumber) const;
     // true — чек принят (или продублирован). false — недоступно, класть в outbox.
     bool SendReceipt(const ReceiptPayload& receipt) const;
+    // Оплата с баланса: резерв + подтверждение одним вызовом (FarCards не разделяет
+    // reserve/commit — деньги списываются при закрытии чека). Отмена — CancelPayment.
+    bool PayWithBalance(const PaymentPayload& payment) const;
+    bool CancelPayment(const PaymentPayload& payment) const;
 
 private:
     Config m_config;

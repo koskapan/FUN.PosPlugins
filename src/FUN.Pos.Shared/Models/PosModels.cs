@@ -63,3 +63,35 @@ public class ApiResponse<T>
     public int Code { get; set; }
     public string? Message { get; set; }
 }
+
+public class PosPaymentRequest
+{
+    public string TerminalCode { get; set; } = string.Empty;
+    public string PaymentNumber { get; set; } = string.Empty;
+    public string CharacterId { get; set; } = string.Empty;
+    public string CurrencyId { get; set; } = string.Empty;
+    public int Amount { get; set; }
+}
+
+public class PosPaymentResponse
+{
+    public string PaymentId { get; set; } = string.Empty;
+    // 0 Reserved, 1 Committed, 2 Cancelled (как у сервера, enum сериализуется числом).
+    public int Status { get; set; }
+    public bool AlreadyExists { get; set; }
+    public long BalanceAfter { get; set; }
+}
+
+public class PosPaymentActionRequest
+{
+    public string TerminalCode { get; set; } = string.Empty;
+    public string PaymentNumber { get; set; } = string.Empty;
+    public string? CheckNumber { get; set; }
+}
+
+public class PosPaymentActionResponse
+{
+    public string PaymentId { get; set; } = string.Empty;
+    public int Status { get; set; }
+    public long BalanceAfter { get; set; }
+}
