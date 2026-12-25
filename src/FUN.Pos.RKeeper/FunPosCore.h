@@ -16,6 +16,7 @@ struct Config
     std::wstring apiKey;       // fpk_... из AdminPanel
     std::wstring terminalCode; // должен совпадать с кодом ключа
     int timeoutMs = 4000;
+    int couponDiscountCode = 0; // номер скидки «FUN купон» в rk7man ([RK] DiscountCode)
 };
 
 // Читает ExtDLL.ini из каталога DLL.
@@ -44,6 +45,14 @@ struct ReceiptPayload
     std::string cardNumber; // пусто — гость не идентифицирован
 };
 
+struct CouponByCodeResult
+{
+    bool found = false;
+    std::string issuedCouponId;
+    std::string title;
+    std::string characterName;
+};
+
 struct PaymentPayload
 {
     std::string terminalCode;
@@ -67,6 +76,9 @@ public:
     // reserve/commit — деньги списываются при закрытии чека). Отмена — CancelPayment.
     bool PayWithBalance(const PaymentPayload& payment) const;
     bool CancelPayment(const PaymentPayload& payment) const;
+    // Купоны по числовому коду: проверка (GetCardInfoEx) и погашение (TransactionsEx тип 1).
+    CouponByCodeResult InspectCouponByCode(const std::string& code) const;
+    bool RedeemCouponById(const std::string& issuedCouponId, const std::string& checkNumber) const;
 
 private:
     Config m_config;
