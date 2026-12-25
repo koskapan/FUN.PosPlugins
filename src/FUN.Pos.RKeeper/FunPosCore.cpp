@@ -90,16 +90,16 @@ int FunPosClient::PostJson(const std::wstring& path, const std::string& json, st
         host = host.substr(0, colonPos);
     }
 
-    HSESSION session = WinHttpOpen(L"FUN.Pos.RKeeper/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET session = WinHttpOpen(L"FUN.Pos.RKeeper/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return 0;
     WinHttpSetTimeouts(session, m_config.timeoutMs, m_config.timeoutMs, m_config.timeoutMs, m_config.timeoutMs);
 
-    HCONNECT connect = WinHttpConnect(session, host.c_str(), port, 0);
+    HINTERNET connect = WinHttpConnect(session, host.c_str(), port, 0);
     if (!connect) { WinHttpCloseHandle(session); return 0; }
 
     std::wstring fullPath = rest + path;
-    HREQUEST request = WinHttpOpenRequest(connect, L"POST", fullPath.c_str(), nullptr,
+    HINTERNET request = WinHttpOpenRequest(connect, L"POST", fullPath.c_str(), nullptr,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
     if (!request) { WinHttpCloseHandle(connect); WinHttpCloseHandle(session); return 0; }
 
