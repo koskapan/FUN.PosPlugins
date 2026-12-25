@@ -24,6 +24,7 @@
   <PropertyGroup>
     <TargetName>FUN.Pos.RKeeper</TargetName>
     <OutDir>$(SolutionDir)out\$(Platform)\</OutDir>
+    <PreprocessorDefinitions>_WIN32_WINNT=0x0602;WINVER=0x0602;%(PreprocessorDefinitions)</PreprocessorDefinitions>
   </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="FunPosCore.cpp" />
