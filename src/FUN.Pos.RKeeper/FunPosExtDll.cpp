@@ -26,6 +26,10 @@ std::unique_ptr<funpos::ReceiptOutbox> g_outbox;
 std::mutex g_identifyMutex;
 std::unordered_map<long long, funpos::IdentifyResult> g_identifyCache;
 
+// Кэш купонов: код погашения -> id экземпляра (связь между GetCardInfoEx и TransactionsEx тип 1).
+std::mutex g_couponMutex;
+std::unordered_map<std::string, std::string> g_couponCache;
+
 // ---- Структуры протокола FarCards (версия 6, packing по границе 1) ----------
 
 #pragma pack(push, 1)
@@ -146,6 +150,10 @@ void __stdcall Done()
         std::lock_guard<std::mutex> lock(g_identifyMutex);
         g_identifyCache.clear();
     }
+    {
+        std::lock_guard<std::mutex> lock(g_couponMutex);
+        g_couponCache.clear();
+    }
     g_outbox.reset();
     g_client.reset();
 }
@@ -170,6 +178,28 @@ int __stdcall GetCardInfoEx(
     cardInfo->size = sizeof(CardInfoEx);
 
     std::string cardNumber = std::to_string(card);
+
+    // 8-значный код при включённой скидке купона — это код погашения купона (r_keeper):
+    // показываем название купона и просим кассу применить скидку из конфига.
+    if (g_config.couponDiscountCode > 0 && cardNumber.length() == 8)
+    {
+        funpos::CouponByCodeResult coupon = g_client->InspectCouponByCode(cardNumber);
+        if (!coupon.found) return 1;
+        {
+            std::lock_guard<std::mutex> lock(g_couponMutex);
+            g_couponCache[cardNumber] = coupon.issuedCouponId;
+        }
+        memset(cardInfo, 0, sizeof(CardInfoEx));
+        cardInfo->size = sizeof(CardInfoEx);
+        CopyString(cardInfo->holder, sizeof(cardInfo->holder), coupon.title);
+        cardInfo->ownerId = card;
+        cardInfo->discountNum = static_cast<unsigned short>(g_config.couponDiscountCode);
+        CopyString(cardInfo->screenInfo, sizeof(cardInfo->screenInfo),
+            coupon.title + " | " + coupon.characterName);
+        CopyString(cardInfo->printInfo, sizeof(cardInfo->printInfo), "FUN купон");
+        return 0;
+    }
+
     funpos::IdentifyResult identify = g_client->Identify(cardNumber);
     if (!identify.found) return 1;
 
@@ -270,9 +300,37 @@ int __stdcall TransactionsEx(
                 return 1;
             }
         }
+        else if (transaction->type == 1)
+        {
+            // Скидка. Отрицательная сумма — скидка применена: если это купон FUN,
+            // подтверждаем погашение (идемпотентно); не наша скидка — пропускаем.
+            // Положительная сумма — отмена скидки: деньги/коды не двигаем (сторно чека
+            // вернёт всё целиком через receipt isVoid).
+            if (transaction->sum < 0)
+            {
+                std::string code = std::to_string(transaction->card);
+                std::string issuedCouponId;
+                {
+                    std::lock_guard<std::mutex> lock(g_couponMutex);
+                    auto cached = g_couponCache.find(code);
+                    if (cached != g_couponCache.end())
+                    {
+                        issuedCouponId = cached->second;
+                    }
+                }
+                if (!issuedCouponId.empty())
+                {
+                    if (!g_client || !g_client->RedeemCouponById(issuedCouponId, BuildCheckNumber(*transaction)))
+                    {
+                        return 1;
+                    }
+                    std::lock_guard<std::mutex> lock(g_couponMutex);
+                    g_couponCache.erase(code);
+                }
+            }
+        }
         // Тип 2 (бонус) — начисление бонусов в FUN происходит по политикам заведения,
-        // отдельная транзакция не нужна. Тип 1 (скидка) в текущей версии
-        // не поддерживается — принимаем молча, чтобы не ломать закрытие чека.
+        // отдельная транзакция не нужна.
     }
 
     return 0;

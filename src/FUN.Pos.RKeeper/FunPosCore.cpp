@@ -56,6 +56,7 @@ Config LoadConfig(const wchar_t* dllPath)
     GetPrivateProfileStringW(L"Main", L"TerminalCode", L"", buffer, 1024, iniPath);
     config.terminalCode = buffer;
     config.timeoutMs = GetPrivateProfileIntW(L"Main", L"TimeoutMs", 4000, iniPath);
+    config.couponDiscountCode = GetPrivateProfileIntW(L"RK", L"DiscountCode", 0, iniPath);
     return config;
 }
 
@@ -214,6 +215,49 @@ bool FunPosClient::CancelPayment(const PaymentPayload& payment) const
          << "\",\"paymentNumber\":\"" << JsonEscape(payment.paymentNumber) << "\"}";
     std::string response;
     int status = PostJson(L"/api/v1/pos/payments/cancel", json.str(), response);
+    return status >= 200 && status < 300;
+}
+
+CouponByCodeResult FunPosClient::InspectCouponByCode(const std::string& code) const
+{
+    CouponByCodeResult result;
+    std::string json = "{\"code\":\"" + JsonEscape(code) + "\"}";
+    std::string response;
+    int status = PostJson(L"/api/v1/pos/coupons/inspect-by-code", json, response);
+    if (status < 200 || status >= 300 || response.empty()) return result;
+
+    auto extract = [&response](const char* key, size_t from = 0) -> std::string {
+        std::string pattern = std::string("\"") + key + "\"";
+        auto pos = response.find(pattern, from);
+        if (pos == std::string::npos) return std::string();
+        pos = response.find(':', pos + pattern.size());
+        if (pos == std::string::npos) return std::string();
+        auto start = response.find('"', pos);
+        if (start == std::string::npos) return std::string();
+        auto end = response.find('"', start + 1);
+        if (end == std::string::npos) return std::string();
+        return response.substr(start + 1, end - start - 1);
+    };
+
+    // Ответ — InspectCouponQrResponse: { coupon: { id, title, ... }, characterName, canRedeem }.
+    auto couponPos = response.find("\"coupon\"");
+    if (couponPos == std::string::npos) return result;
+    result.issuedCouponId = extract("id", couponPos);
+    result.title = extract("title", couponPos);
+    result.characterName = extract("characterName");
+    auto canRedeem = response.find("\"canRedeem\":true");
+    result.found = !result.issuedCouponId.empty() && !result.title.empty()
+        && canRedeem != std::string::npos;
+    return result;
+}
+
+bool FunPosClient::RedeemCouponById(const std::string& issuedCouponId, const std::string& checkNumber) const
+{
+    std::ostringstream json;
+    json << "{\"issuedCouponId\":\"" << JsonEscape(issuedCouponId)
+         << "\",\"checkNumber\":\"" << JsonEscape(checkNumber) << "\"}";
+    std::string response;
+    int status = PostJson(L"/api/v1/pos/coupons/redeem-by-id", json.str(), response);
     return status >= 200 && status < 300;
 }
 
