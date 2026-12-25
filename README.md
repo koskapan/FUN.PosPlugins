@@ -8,13 +8,20 @@
 
 ## Готовые сборки
 
-Скачивание и changelog — в [GitHub Releases](https://github.com/koskapan/FUN.PosPlugins/releases/latest):
+Репозиторий приватный — сборки публикуются CI в **публичный** репозиторий
+[`FUN.PosPlugins.Releases`](https://github.com/koskapan/FUN.PosPlugins.Releases):
+
 `FUN.Pos.IikoFront.zip` — сборка плагина iiko + шаблон конфига + INSTALL-IIKO.md.
 `FUN.Pos.RKeeper.zip` — ExtDLL r_keeper + шаблон ExtDLL.ini + INSTALL-RKEEPER.md.
 
+На публичной странице FUN (Материалы партнёров, AdminPanel) лежат стабильные ссылки
+`releases/latest/download/...` на публичный репозиторий — фронтенд пересобирать при
+обновлении плагина не нужно.
+
 Релиз собирается CI из тега `v*` (`.github/workflows/release.yml`); вручную — кнопкой
-«Run workflow» в GitHub Actions. На публичной странице FUN (Материалы партнёров) лежат
-только ссылки на releases/latest — фронтенд пересобирать при обновлении плагина не нужно.
+«Run workflow» в GitHub Actions. Для публикации в публичный репозиторий используется
+секрет `RELEASES_REPO_TOKEN` (fine-grained PAT с `contents: write` только на
+`FUN.PosPlugins.Releases`, истекает 25.12.2027).
 
 ## Поток данных
 
@@ -27,3 +34,4 @@
 Аутентификация — заголовок `X-Pos-Api-Key` (per-терминальный ключ из AdminPanel, раздел «Кассы (POS)»).
 
 Установка: см. [docs/INSTALL-IIKO.md](docs/INSTALL-IIKO.md) и [docs/INSTALL-RKEEPER.md](docs/INSTALL-RKEEPER.md).
+Актуальные копии инструкций опубликованы в публичном репозитории релизов.

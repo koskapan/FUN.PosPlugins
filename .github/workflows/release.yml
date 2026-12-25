@@ -63,11 +63,13 @@ jobs:
           path: FUN.Pos.RKeeper.zip
 
   release:
-    name: Публикация GitHub Release
+    name: Публикация GitHub Release (публичный репозиторий FUN.PosPlugins.Releases)
     needs: [build-iiko, build-rkeeper]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: src
 
       - uses: actions/download-artifact@v4
         with:
@@ -79,8 +81,29 @@ jobs:
           name: FUN.Pos.RKeeper
           path: assets
 
+      - uses: actions/checkout@v4
+        with:
+          repository: koskapan/FUN.PosPlugins.Releases
+          token: ${{ secrets.RELEASES_REPO_TOKEN }}
+          path: releases-repo
+          fetch-depth: 1
+
+      - name: Обновить инструкции в публичном репозитории
+        run: |
+          cp src/docs/INSTALL-IIKO.md src/docs/INSTALL-RKEEPER.md releases-repo/docs/
+          cd releases-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/INSTALL-IIKO.md docs/INSTALL-RKEEPER.md
+          if ! git diff --cached --quiet; then
+            git commit -q -m "docs: инструкции из релиза ${{ github.ref_name }}"
+            git push -q origin HEAD:master
+          fi
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
+          repository: koskapan/FUN.PosPlugins.Releases
+          token: ${{ secrets.RELEASES_REPO_TOKEN }}
           files: assets/*.zip
-          generate_release_notes: true
+          body: "Сборки FUN.Pos.IikoFront и FUN.Pos.RKeeper (r_keeper 7 / FarCards) + инструкции по установке."
