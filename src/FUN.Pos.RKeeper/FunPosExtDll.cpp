@@ -12,6 +12,9 @@
 #include <mutex>
 #include <unordered_map>
 
+// Символ линкера: базовый адрес этой DLL (для GetModuleFileNameW в Init).
+EXTERN_C IMAGE_DOS_HEADER __ImageBase;
+
 namespace
 {
 
