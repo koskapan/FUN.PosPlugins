@@ -43,6 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: microsoft/setup-msbuild@v2
+
       - name: MSBuild (Release Win32)
         run: msbuild src/FUN.Pos.RKeeper/FUN.Pos.RKeeper.vcxproj /p:Configuration=Release /p:Platform=Win32
 
